@@ -1415,6 +1415,39 @@ static void stbir__decode_scanline(stbir__info* stbir_info, int n)
                 decode_buffer[x*channels + c] = 0;
         }
     }
+    else if (edge_horizontal == STBIR_EDGE_CLAMP && alpha_channel >= 0 && channels >= 2 && alpha_channel < channels)
+    {
+        // For semi-transparent boundary pixels, the "outside" of the image
+        // is transparent, so clamped extensions should not contribute the
+        // boundary pixel's premultiplied color. Zero them out so that the
+        // filter does not accumulate spurious colour from extended pixels,
+        // which is essential for split/tile resizes to match full-image
+        // resizes pixel-for-pixel when tiles meet inside transparent regions.
+        float left_boundary_alpha = decode_buffer[0 * channels + alpha_channel];
+        float right_boundary_alpha = decode_buffer[(input_w - 1) * channels + alpha_channel];
+        int x;
+
+        if (left_boundary_alpha < 1.0f)
+        {
+            for (x = -stbir_info->horizontal_filter_pixel_margin; x < 0; x++)
+            {
+                int idx = x * channels;
+                int c;
+                for (c = 0; c < channels; c++)
+                    decode_buffer[idx + c] = 0;
+            }
+        }
+        if (right_boundary_alpha < 1.0f)
+        {
+            for (x = input_w; x < max_x; x++)
+            {
+                int idx = x * channels;
+                int c;
+                for (c = 0; c < channels; c++)
+                    decode_buffer[idx + c] = 0;
+            }
+        }
+    }
 }
 
 static float* stbir__get_ring_buffer_entry(float* ring_buffer, int index, int ring_buffer_length)
