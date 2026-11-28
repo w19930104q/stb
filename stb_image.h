@@ -875,6 +875,7 @@ typedef struct
    int buflen;
    stbi_uc buffer_start[128];
    int callback_already_read;
+  int read_past_end;
 
    stbi_uc *img_buffer, *img_buffer_end;
    stbi_uc *img_buffer_original, *img_buffer_original_end;
@@ -889,6 +890,7 @@ static void stbi__start_mem(stbi__context *s, stbi_uc const *buffer, int len)
    s->io.read = NULL;
    s->read_from_callbacks = 0;
    s->callback_already_read = 0;
+  s->read_past_end = 0;
    s->img_buffer = s->img_buffer_original = (stbi_uc *) buffer;
    s->img_buffer_end = s->img_buffer_original_end = (stbi_uc *) buffer+len;
 }
@@ -901,6 +903,7 @@ static void stbi__start_callbacks(stbi__context *s, stbi_io_callbacks *c, void *
    s->buflen = sizeof(s->buffer_start);
    s->read_from_callbacks = 1;
    s->callback_already_read = 0;
+  s->read_past_end = 0;
    s->img_buffer = s->img_buffer_original = s->buffer_start;
    stbi__refill_buffer(s);
    s->img_buffer_original_end = s->img_buffer_end;
@@ -1320,8 +1323,20 @@ static unsigned char *stbi__load_and_postprocess_8bit(stbi__context *s, int *x, 
    stbi__result_info ri;
    void *result = stbi__load_main(s, x, y, comp, req_comp, &ri, 8);
 
-   if (result == NULL)
+   if (result == NULL) {
+      if (x) *x = 0;
+      if (y) *y = 0;
+      if (comp) *comp = 0;
       return NULL;
+   }
+
+   if (s->read_past_end) {
+     STBI_FREE(result);
+     if (x) *x = 0;
+     if (y) *y = 0;
+     if (comp) *comp = 0;
+     return stbi__errpuc("truncated", "Input buffer truncated or corrupt");
+  }
 
    // it is the responsibility of the loaders to make sure we get either 8 or 16 bit.
    STBI_ASSERT(ri.bits_per_channel == 8 || ri.bits_per_channel == 16);
@@ -1346,8 +1361,20 @@ static stbi__uint16 *stbi__load_and_postprocess_16bit(stbi__context *s, int *x, 
    stbi__result_info ri;
    void *result = stbi__load_main(s, x, y, comp, req_comp, &ri, 16);
 
-   if (result == NULL)
+   if (result == NULL) {
+      if (x) *x = 0;
+      if (y) *y = 0;
+      if (comp) *comp = 0;
       return NULL;
+   }
+
+   if (s->read_past_end) {
+     STBI_FREE(result);
+     if (x) *x = 0;
+     if (y) *y = 0;
+     if (comp) *comp = 0;
+     return (stbi__uint16 *) stbi__errpuc("truncated", "Input buffer truncated or corrupt");
+  }
 
    // it is the responsibility of the loaders to make sure we get either 8 or 16 bit.
    STBI_ASSERT(ri.bits_per_channel == 8 || ri.bits_per_channel == 16);
@@ -1682,6 +1709,7 @@ stbi_inline static stbi_uc stbi__get8(stbi__context *s)
       stbi__refill_buffer(s);
       return *s->img_buffer++;
    }
+  s->read_past_end = 1;
    return 0;
 }
 
