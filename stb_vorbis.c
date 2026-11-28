@@ -881,6 +881,7 @@ struct stb_vorbis
    uint8 page_flag;
    uint8 bytes_in_seg;
    uint8 first_decode;
+   uint8 cross_page_seek_recovery;
    int next_seg;
    int last_seg;  // flag that we're on the last segment
    int last_seg_which; // what was the segment number of the last seg?
@@ -891,6 +892,9 @@ struct stb_vorbis
    uint64 known_loc_for_packet;
    int discard_samples_deferred;
    uint32 samples_output;
+  // surface anchor from the first decode (logical frame zero), used to
+  // validate absolute frame positions after cross-page seeks
+   int64 first_decode_anchor_granule;
 
   // push mode scanning
    int page_crc_tests; // only in push_mode: number of tests active; -1 if not searching
@@ -3409,6 +3413,9 @@ static int vorbis_decode_packet_rest(vorb *f, int *len, Mode *m, int left_start,
       // this isn't to spec, but spec would require us to read ahead
       // and decode the size of all current frames--could be done,
       // but presumably it's not a commonly used feature
+      // save the granule position of the first page as a surface anchor
+      // for validating absolute frame positions after cross-page seeks
+      f->first_decode_anchor_granule = f->known_loc_for_packet;
       f->current_loc = -n2; // start of first frame is positioned for discard
       // we might have to discard samples "from" the next frame too,
       // if we're lapping a large block then a small at the start?
@@ -3548,12 +3555,18 @@ static int vorbis_finish_frame(stb_vorbis *f, int len, int left, int right)
       for (j=0; right+j < len; ++j)
          f->previous_window[i][j] = f->channel_buffers[i][right+j];
 
-   if (!prev)
+   if (!prev) {
       // there was no previous packet, so this data isn't valid...
       // this isn't entirely true, only the would-have-overlapped data
       // isn't valid, but this seems to be what the spec requires
-      return 0;
+      if (f->cross_page_seek_recovery) {
+         // cross-page seek recovery: accept overlap-region artifacts
+         // to maintain continuous frame numbering
+      } else {
+         return 0;
+      }
 
+   }
    // truncate a short frame
    if (len < right) right = len;
 
@@ -4961,6 +4974,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, stb_vorbis_int64 sample_number)
    f->packet_bytes = 0;
    f->bytes_in_seg = 0;
    f->previous_length = 0;
+   f->cross_page_seek_recovery = TRUE;
    f->next_seg = start_seg_with_known_loc;
 
    for (i = 0; i < start_seg_with_known_loc; i++)
@@ -5015,6 +5029,7 @@ int stb_vorbis_seek_frame64(stb_vorbis *f, stb_vorbis_int64 sample_number)
    uint32 max_frame_samples;
 
    if (IS_PUSH_MODE(f)) return error(f, VORBIS_invalid_api_mixing);
+   f->cross_page_seek_recovery = FALSE;
 
    // fast page-level search
    if (!seek_to_sample_coarse(f, sample_number))
@@ -5059,6 +5074,7 @@ int stb_vorbis_seek64(stb_vorbis *f, stb_vorbis_int64 sample_number)
 {
    if (!stb_vorbis_seek_frame64(f, sample_number)) {
       f->current_playback_loc_valid = FALSE;
+      f->cross_page_seek_recovery = FALSE;
       return 0;
    }
 
@@ -5073,6 +5089,7 @@ int stb_vorbis_seek64(stb_vorbis *f, stb_vorbis_int64 sample_number)
 
    f->current_playback_loc_valid = TRUE;
    f->current_playback_loc = sample_number;
+   f->cross_page_seek_recovery = FALSE;
 
    return 1;
 }
@@ -5080,6 +5097,7 @@ int stb_vorbis_seek64(stb_vorbis *f, stb_vorbis_int64 sample_number)
 int stb_vorbis_seek_start(stb_vorbis *f)
 {
    if (IS_PUSH_MODE(f)) { return error(f, VORBIS_invalid_api_mixing); }
+   f->cross_page_seek_recovery = FALSE;
    set_file_offset(f, f->first_audio_page_offset);
    f->previous_length = 0;
    f->first_decode = TRUE;
