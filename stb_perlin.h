@@ -120,6 +120,7 @@ extern float stb_perlin_noise3_derivatives(float x, float y, float z, int x_wrap
 extern float stb_perlin_ridge_noise3(float x, float y, float z, float lacunarity, float gain, float offset, int octaves);
 extern float stb_perlin_fbm_noise3(float x, float y, float z, float lacunarity, float gain, int octaves);
 extern float stb_perlin_turbulence_noise3(float x, float y, float z, float lacunarity, float gain, int octaves);
+extern float stb_perlin_fbm_noise3_derivatives(float x, float y, float z, float lacunarity, float gain, int octaves, float *dx, float *dy, float *dz);
 #ifdef __cplusplus
 }
 #endif
@@ -364,7 +365,27 @@ static float stb_perlin_noise3_internal(float x, float y, float z, int x_wrap, i
    return stb__perlin_noise3_impl(y0,z0,y1,z1,r0,r1,x,y,z,0,0,0);
 }
 
-float stb_perlin_noise3_derivatives(float x, float y, float z, int x_wrap, int y_wrap, int z_wrap, int seed,float *dx, float *dy, float *dz)
+static float stb__perlin_noise3_internal_deriv(float x, float y, float z, int x_wrap, int y_wrap, int z_wrap, unsigned char seed, float *dx, float *dy, float *dz)
+{
+   int x_mask = (x_wrap-1) & 255;
+   int y_mask = (y_wrap-1) & 255;
+   int z_mask = (z_wrap-1) & 255;
+   int px = stb__perlin_fastfloor(x);
+   int py = stb__perlin_fastfloor(y);
+   int pz = stb__perlin_fastfloor(z);
+   int x0 = px & x_mask, x1 = (px+1) & x_mask;
+   int y0 = py & y_mask, y1 = (py+1) & y_mask;
+   int z0 = pz & z_mask, z1 = (pz+1) & z_mask;
+   int r0,r1;
+   seed &= 255;
+   r0 = stb__perlin_randtab[x0+seed];
+   r1 = stb__perlin_randtab[x1+seed];
+   x -= (float)px;
+   y -= (float)py;
+   z -= (float)pz;
+   return stb__perlin_noise3_impl(y0,z0,y1,z1,r0,r1,x,y,z,dx,dy,dz);
+}
+float stb_perlin_noise3_derivatives(float x, float y, float z, int x_wrap, int y_wrap, int z_wrap, int seed, float *dx, float *dy, float *dz)
 {
    int px = stb__perlin_fastfloor(x);
    int py = stb__perlin_fastfloor(y);
@@ -470,6 +491,37 @@ float stb_perlin_turbulence_noise3(float x, float y, float z, float lacunarity, 
       frequency *= lacunarity;
       amplitude *= gain;
    }
+   return sum;
+}
+
+float stb_perlin_fbm_noise3_derivatives(float x, float y, float z, float lacunarity, float gain, int octaves, float *dx, float *dy, float *dz)
+{
+   int i;
+   float frequency = 1.0f;
+   float amplitude = 1.0f;
+   float sum = 0.0f;
+   float sum_dx = 0.0f;
+   float sum_dy = 0.0f;
+   float sum_dz = 0.0f;
+
+   for (i = 0; i < octaves; i++) {
+      float nx = x * frequency;
+      float ny = y * frequency;
+      float nz = z * frequency;
+      float sdx, sdy, sdz;
+      float n = stb__perlin_noise3_internal_deriv(nx, ny, nz, 0, 0, 0, (unsigned char)i, &sdx, &sdy, &sdz);
+      sum += amplitude * n;
+      sum_dx += amplitude * frequency * sdx;
+      sum_dy += amplitude * frequency * sdy;
+      sum_dz += amplitude * frequency * sdz;
+      frequency *= lacunarity;
+      amplitude *= gain;
+   }
+
+   if (dx) *dx = sum_dx;
+   if (dy) *dy = sum_dy;
+   if (dz) *dz = sum_dz;
+
    return sum;
 }
 #endif  // STB_PERLIN_IMPLEMENTATION
