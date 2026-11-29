@@ -39,7 +39,7 @@ void image_write_test(void)
    stbi_write_png("output/wr6x5_regular.png", 6, 5, 3, img6x5_rgb, 6*3);
    stbi_write_bmp("output/wr6x5_regular.bmp", 6, 5, 3, img6x5_rgb);
    stbi_write_tga("output/wr6x5_regular.tga", 6, 5, 3, img6x5_rgb);
-   stbi_write_jpg("output/wr6x5_regular.jpg", 6, 5, 3, img6x5_rgb, 95);
+   stbi_write_jpg("output/wr6x5_regular.jpg", 6, 5, 3, img6x5_rgb, 0, 95);
    stbi_write_hdr("output/wr6x5_regular.hdr", 6, 5, 3, img6x5_rgbf);
 
    stbi_flip_vertically_on_write(1);
@@ -47,7 +47,7 @@ void image_write_test(void)
    stbi_write_png("output/wr6x5_flip.png", 6, 5, 3, img6x5_rgb, 6*3);
    stbi_write_bmp("output/wr6x5_flip.bmp", 6, 5, 3, img6x5_rgb);
    stbi_write_tga("output/wr6x5_flip.tga", 6, 5, 3, img6x5_rgb);
-   stbi_write_jpg("output/wr6x5_flip.jpg", 6, 5, 3, img6x5_rgb, 95);
+   stbi_write_jpg("output/wr6x5_flip.jpg", 6, 5, 3, img6x5_rgb, 0, 95);
    stbi_write_hdr("output/wr6x5_flip.hdr", 6, 5, 3, img6x5_rgbf);
 }
 
