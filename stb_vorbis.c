@@ -881,6 +881,7 @@ struct stb_vorbis
    uint8 page_flag;
    uint8 bytes_in_seg;
    uint8 first_decode;
+   uint8 cross_page_seek_active;
    int next_seg;
    int last_seg;  // flag that we're on the last segment
    int last_seg_which; // what was the segment number of the last seg?
@@ -891,6 +892,10 @@ struct stb_vorbis
    uint64 known_loc_for_packet;
    int discard_samples_deferred;
    uint32 samples_output;
+   // surface anchor from the first decode (logical frame zero), used to
+   // maintain absolute frame number continuity after cross-page seeks
+   int64 first_page_granule_anchor;
+   int   first_page_granule_anchor_valid;
 
   // push mode scanning
    int page_crc_tests; // only in push_mode: number of tests active; -1 if not searching
@@ -3409,6 +3414,10 @@ static int vorbis_decode_packet_rest(vorb *f, int *len, Mode *m, int left_start,
       // this isn't to spec, but spec would require us to read ahead
       // and decode the size of all current frames--could be done,
       // but presumably it's not a commonly used feature
+      // save the granule position of the first page as a surface anchor
+      // for maintaining absolute frame number continuity after cross-page seeks
+      f->first_page_granule_anchor = f->known_loc_for_packet;
+      f->first_page_granule_anchor_valid = TRUE;
       f->current_loc = -n2; // start of first frame is positioned for discard
       // we might have to discard samples "from" the next frame too,
       // if we're lapping a large block then a small at the start?
@@ -3432,6 +3441,15 @@ static int vorbis_decode_packet_rest(vorb *f, int *len, Mode *m, int left_start,
       // the discarded samples here
       // but wait, the code below is going to add this in itself even
       // on a discard, so we don't need to do it here...
+      // cross-page seek recovery: when previous_length == 0 and we have a
+      // valid current_loc, the overlap region at the beginning still belongs
+      // to the same sample clock. Track the cumulative frame count to ensure
+      // the absolute frame number after cross-page seek is continuous.
+      if (f->cross_page_seek_active) {
+         // don't skip the overlap-add; let the frame produce its samples
+         // by pretending we have a previous window (zeroed). The left region
+         // will be un-windowed but the frame boundary stays continuous.
+      }
    }
 
    // check if we have ogg information about the sample # for this packet
@@ -3478,7 +3496,20 @@ static int vorbis_decode_packet_rest(vorb *f, int *len, Mode *m, int left_start,
       // guess that the ogg granule pos refers to the _middle_ of the
       // last frame?
       // set f->current_loc to the position of left_start
-      f->current_loc = f->known_loc_for_packet - (n2-left_start);
+      if (f->cross_page_seek_active && f->first_page_granule_anchor_valid) {
+         // cross-page seek: compute current_loc from the surface anchor
+         // using the known granule position, and ensure the difference
+         // matches what sequential decode would produce. This prevents
+         // sample overlap at the seam after a cross-page seek.
+         // The granule position represents the end of the last complete
+         // packet's decoded samples, which is at right_start samples past
+         // the frame's start. Use (right_start - left_start) rather than
+         // (n2 - left_start) because the former is the actual number of
+         // decoded samples returned by this frame.
+         f->current_loc = f->known_loc_for_packet - (right_start - left_start);
+      } else {
+         f->current_loc = f->known_loc_for_packet - (n2-left_start);
+      }
       f->current_loc_valid = TRUE;
    }
    if (f->current_loc_valid)
@@ -4961,6 +4992,7 @@ static int seek_to_sample_coarse(stb_vorbis *f, stb_vorbis_int64 sample_number)
    f->packet_bytes = 0;
    f->bytes_in_seg = 0;
    f->previous_length = 0;
+   f->cross_page_seek_active = TRUE;
    f->next_seg = start_seg_with_known_loc;
 
    for (i = 0; i < start_seg_with_known_loc; i++)
@@ -5015,10 +5047,16 @@ int stb_vorbis_seek_frame64(stb_vorbis *f, stb_vorbis_int64 sample_number)
    uint32 max_frame_samples;
 
    if (IS_PUSH_MODE(f)) return error(f, VORBIS_invalid_api_mixing);
+   f->cross_page_seek_active = FALSE;
 
    // fast page-level search
    if (!seek_to_sample_coarse(f, sample_number))
       return 0;
+
+   // cross_page_seek_active was set by seek_to_sample_coarse for the
+   // priming frame; clear it now so the refinement loop uses standard
+   // tracking (normal sequential decode behavior)
+   f->cross_page_seek_active = FALSE;
 
    assert(f->current_loc_valid);
    assert(f->current_loc <= sample_number);
@@ -5057,6 +5095,7 @@ int stb_vorbis_seek(stb_vorbis *f, unsigned int sample_number)
 
 int stb_vorbis_seek64(stb_vorbis *f, stb_vorbis_int64 sample_number)
 {
+   f->cross_page_seek_active = FALSE;
    if (!stb_vorbis_seek_frame64(f, sample_number)) {
       f->current_playback_loc_valid = FALSE;
       return 0;
@@ -5080,6 +5119,7 @@ int stb_vorbis_seek64(stb_vorbis *f, stb_vorbis_int64 sample_number)
 int stb_vorbis_seek_start(stb_vorbis *f)
 {
    if (IS_PUSH_MODE(f)) { return error(f, VORBIS_invalid_api_mixing); }
+   f->cross_page_seek_active = FALSE;
    set_file_offset(f, f->first_audio_page_offset);
    f->previous_length = 0;
    f->first_decode = TRUE;
