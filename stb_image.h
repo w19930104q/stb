@@ -1321,7 +1321,11 @@ static unsigned char *stbi__load_and_postprocess_8bit(stbi__context *s, int *x, 
    void *result = stbi__load_main(s, x, y, comp, req_comp, &ri, 8);
 
    if (result == NULL)
+   {
+      *x = *y = 0;
+      if (comp) *comp = 0;
       return NULL;
+   }
 
    // it is the responsibility of the loaders to make sure we get either 8 or 16 bit.
    STBI_ASSERT(ri.bits_per_channel == 8 || ri.bits_per_channel == 16);
@@ -1347,7 +1351,11 @@ static stbi__uint16 *stbi__load_and_postprocess_16bit(stbi__context *s, int *x, 
    void *result = stbi__load_main(s, x, y, comp, req_comp, &ri, 16);
 
    if (result == NULL)
+   {
+      *x = *y = 0;
+      if (comp) *comp = 0;
       return NULL;
+   }
 
    // it is the responsibility of the loaders to make sure we get either 8 or 16 bit.
    STBI_ASSERT(ri.bits_per_channel == 8 || ri.bits_per_channel == 16);
@@ -5945,10 +5953,6 @@ static void *stbi__tga_load(stbi__context *s, int *x, int *y, int *comp, int req
       return stbi__errpuc("bad format", "Can't find out TGA pixelformat");
 
    //   tga info
-   *x = tga_width;
-   *y = tga_height;
-   if (comp) *comp = tga_comp;
-
    if (!stbi__mad3sizes_valid(tga_width, tga_height, tga_comp, 0))
       return stbi__errpuc("too large", "Corrupt TGA");
 
@@ -6091,6 +6095,9 @@ static void *stbi__tga_load(stbi__context *s, int *x, int *y, int *comp, int req
    STBI_NOTUSED(tga_y_origin);
 
    //   OK, done
+   *x = tga_width;
+   *y = tga_height;
+   if (comp) *comp = tga_comp;
    return tga_data;
 }
 #endif
@@ -7054,10 +7061,6 @@ static float *stbi__hdr_load(stbi__context *s, int *x, int *y, int *comp, int re
       return stbi__errpf("invalid size","Invalid image size (corrupt?)");
    }
 
-   *x = width;
-   *y = height;
-
-   if (comp) *comp = 3;
    if (req_comp == 0) req_comp = 3;
 
    if (!stbi__mad4sizes_valid(width, height, req_comp, sizeof(float), 0))
@@ -7087,6 +7090,11 @@ static float *stbi__hdr_load(stbi__context *s, int *x, int *y, int *comp, int re
    if (scanline)
       STBI_FREE(scanline);
 
+   if (hdr_data) {
+      *x = width;
+      *y = height;
+      if (comp) *comp = 3;
+   }
    return hdr_data;
 }
 
@@ -7311,10 +7319,6 @@ static void *stbi__pnm_load(stbi__context *s, int *x, int *y, int *comp, int req
    if (s->img_y > STBI_MAX_DIMENSIONS) return stbi__errpuc("too large","Very large image (corrupt?)");
    if (s->img_x > STBI_MAX_DIMENSIONS) return stbi__errpuc("too large","Very large image (corrupt?)");
 
-   *x = s->img_x;
-   *y = s->img_y;
-   if (comp) *comp = s->img_n;
-
    bpv = ri->bits_per_channel / 8;
 
    if (!stbi__mad4sizes_valid(s->img_n, s->img_x, s->img_y, bpv, 0))
@@ -7374,7 +7378,11 @@ static void *stbi__pnm_load(stbi__context *s, int *x, int *y, int *comp, int req
       } else {
          out = stbi__convert_format(out, s->img_n, req_comp, s->img_x, s->img_y);
       }
+      if (out == NULL) return out;
    }
+   *x = s->img_x;
+   *y = s->img_y;
+   if (comp) *comp = s->img_n;
    return out;
 }
 
