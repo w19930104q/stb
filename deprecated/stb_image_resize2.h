@@ -3417,6 +3417,12 @@ static void stbir__calculate_in_pixel_range( int * first_pixel, int * last_pixel
     if ( last >= (input_size*2))
       last = (input_size*2) - 1;
   }
+  else
+  {
+    if ( first < 0 ) first = 0;
+    if ( last >= input_size ) last = input_size - 1;
+    if ( last < first ) last = first;
+  }
 
   *first_pixel = first;
   *last_pixel = last;
